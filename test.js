@@ -8,8 +8,8 @@ const rnd=n=>Math.floor(Math.random()*n);
 function play(cfg,status={}){ const S=L.FULL(); Object.assign(S.cfg,cfg); S.status=status;
   while(S.rounds.length<S.cfg.rounds){ const r=L.newRound(S,S.rounds); r.matches.forEach(m=>{m.ga=rnd(9);m.gb=rnd(9);m.done=true;}); S.rounds.push(r);} return S; }
 const stat={};
-for(const n of [12,18,21,23,24,25,26,30]) for(const teams of [2,3,4]) for(const legs of [1,2]) for(let k=0;k<5;k++){
-  const status={1:'s',4:'s',5:'s',9:'s',2:'x'}, S=play({n,teams,legs},status), ids=L.active(S);
+for(const n of [7,10,12,15,18,21,23,24,25,26,30]) for(const teams of [2,3,4]) for(const legs of [1,2]) for(let k=0;k<5;k++){
+  const status=n<9?{1:'s'}:{1:'s',4:'s',5:'s',9:'s',2:'x'}, S=play({n,teams,legs},status), ids=L.active(S);
   S.rounds.forEach(r=>{
     assert.deepEqual(r.teams.flat().sort((a,b)=>a-b),ids);                       // jede Nummer genau einmal
     const sz=r.teams.map(t=>t.length); assert(Math.max(...sz)-Math.min(...sz)<=1); // gleich groß
@@ -48,7 +48,9 @@ for(const fixed of [false,true]) for(let k=0;k<20;k++){ const S=play({n:24,score
   T.forEach(q=>{ assert.equal(q.p,q.gf); if(!fixed) assert.equal(q.per.reduce((a,b)=>a+b,0),q.p); });
   if(fixed) assert.equal(T.reduce((a,q)=>a+q.p,0),all.reduce((a,m)=>a+m.ga+m.gb,0));
   for(let i=1;i<T.length;i++){ const a=T[i-1],b=T[i]; assert(a.p>b.p||a.p===b.p&&a.w>=b.w); assert.equal(a.rank===b.rank,a.p===b.p&&a.w===b.w); } }
-console.log('Wertung nur Punkte: ok');
+for(let k=0;k<20;k++){ const S=play({n:24,win:3,draw:1}), T=L.standings(S), b=play({n:24,score:'punkte',bonus:5}); T.forEach(q=>assert.equal(q.p,q.per.reduce((x,y)=>x+y,0)));
+  const all=S.rounds.flatMap(r=>r.matches), F=L.teamStandings(Object.assign(play({fixed:true,win:3,draw:1}))); F.forEach(q=>assert.equal(q.p,3*q.w+q.d)); L.standings(b).forEach(q=>assert.equal(q.p,q.gf+5*q.w)); }
+console.log('Wertung nur Punkte, Siegpunkte, Extrapunkte: ok');
 console.log('Ohne Schiri, feste Teams, eigene Einteilung: ok');
 console.log('Spielfolge 3 Teams:',L.schedule(3,2).map(m=>'ABC'[m.a]+'ABC'[m.b]).join(' '),'| 4 Teams:',L.schedule(4,1).map(m=>'ABCD'[m.a]+'ABCD'[m.b]).join(' '));
 console.time('48 Teilnehmer, 8 Runden'); play({n:48,teams:6,rounds:8}); console.timeEnd('48 Teilnehmer, 8 Runden');
