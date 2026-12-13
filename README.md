@@ -7,7 +7,8 @@ Turnier mit wechselnden Teams und Einzelwertung nach Nummern (Handball, auch and
 - **Turnierform:** gemischte Teams (jeder zählt für sich) oder feste Teams (Teamwertung; auslosen oder selbst einteilen). Teamnamen in beiden Formen, je Gruppe gespeichert.
 - **Mischen:** gleich große Teams; Gesetzte gleich verteilt; möglichst wenige Wiederholungen bei den Mitspielern.
 - **Schiris:** ohne oder 1 bis 4 je Spiel aus dem pausierenden Team, zuerst wer am seltensten gepfiffen hat; im Spiel änderbar. Bei 2 Teams: Lehrkraft.
-- **Wertung:** Jede Nummer erhält Punkte (Sieg 2, Unentschieden 1) und Tore ihres Teams. Rang: Punkte, Tordifferenz, erzielte Tore, Siebenmeterwerfen.
+- **Wertung „Mit Gegentoren“:** Sieg 2, Unentschieden 1. Rang: Punkte, Tordifferenz, erzielte Tore, Siebenmeterwerfen.
+- **Wertung „Nur Punkte“** (z. B. Völkerball): erzielte Punkte werden addiert, Gegentreffer zählen nicht. Rang: Punkte, Siege, Stechen.
 - **Teilnehmer:** wahlweise Nummern oder Namen. Namenslisten werden als Gruppen gespeichert, inklusive Gesetzter.
 - **Daten:** Turnier und Namen liegen ausschließlich auf dem jeweiligen Gerät (localStorage), nie in den App-Dateien. Keine Namenslisten hier ablegen.
 - **Aufbau:** `index.html` (alles in einer Datei), `sw.js` (offline), `manifest.json`, `test.js` (`node test.js`).

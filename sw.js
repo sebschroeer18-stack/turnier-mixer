@@ -1,4 +1,4 @@
-const PREFIX = 'turnier-mixer-', CACHE = PREFIX + 'v2';
+const PREFIX = 'turnier-mixer-', CACHE = PREFIX + 'v3';
 const STATIC = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

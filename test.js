@@ -43,6 +43,12 @@ for(const n of [24,25]) for(const teams of [2,3,4,5]) for(let k=0;k<10;k++){ con
   T.forEach(q=>{ assert.equal(q.w+q.d+q.l,q.games); assert.equal(q.games,3*(teams-1)); assert.equal(q.p,2*q.w+q.d); assert.equal(q.gf,all.reduce((a,m)=>a+(m.a===q.no?m.ga:m.b===q.no?m.gb:0),0)); });
   S.cfg.n++; const s0=S.rounds[0].teams.map(t=>t.length), r=L.newRound(S,S.rounds), i=r.teams.findIndex(t=>t.includes(n+1)); assert.equal(s0[i],Math.min(...s0)); }
 { const S=L.FULL(); S.cfg.fixed=S.cfg.manual=true; S.assign={1:2,2:2,3:0,4:1}; S.status={4:'x'}; const t=L.manualTeams(S); assert(t[2].includes(1)&&t[2].includes(2)&&t[0].includes(3)&&!t.flat().includes(4)); assert.equal(t.flat().length,23); assert(Math.max(...t.map(u=>u.length))-Math.min(...t.map(u=>u.length))<=1); }
+// Nur Punkte: Summe der erzielten Punkte, Gegentreffer ohne Einfluss, dann Siege
+for(const fixed of [false,true]) for(let k=0;k<20;k++){ const S=play({n:24,score:'punkte',fixed}), T=fixed?L.teamStandings(S):L.standings(S), all=S.rounds.flatMap(r=>r.matches);
+  T.forEach(q=>{ assert.equal(q.p,q.gf); if(!fixed) assert.equal(q.per.reduce((a,b)=>a+b,0),q.p); });
+  if(fixed) assert.equal(T.reduce((a,q)=>a+q.p,0),all.reduce((a,m)=>a+m.ga+m.gb,0));
+  for(let i=1;i<T.length;i++){ const a=T[i-1],b=T[i]; assert(a.p>b.p||a.p===b.p&&a.w>=b.w); assert.equal(a.rank===b.rank,a.p===b.p&&a.w===b.w); } }
+console.log('Wertung nur Punkte: ok');
 console.log('Ohne Schiri, feste Teams, eigene Einteilung: ok');
 console.log('Spielfolge 3 Teams:',L.schedule(3,2).map(m=>'ABC'[m.a]+'ABC'[m.b]).join(' '),'| 4 Teams:',L.schedule(4,1).map(m=>'ABCD'[m.a]+'ABCD'[m.b]).join(' '));
 console.time('48 Teilnehmer, 8 Runden'); play({n:48,teams:6,rounds:8}); console.timeEnd('48 Teilnehmer, 8 Runden');

@@ -138,7 +138,7 @@ td.no{font-weight:800;font-size:19px} td.p{font-weight:800;font-size:19px}
 td.rk,td.rd{color:var(--muted)}
 table.nam td.no,table.nam th.hn{text-align:left} abbr{text-decoration:none} .nw{white-space:nowrap}
 table.nam td.no{font-size:17px;overflow-wrap:anywhere}
-@media (max-width:600px){table.nam .rd{display:none}}
+@media (max-width:600px){table.nam:not(.few) .rd{display:none}}
 tbody tr.e{cursor:pointer}
 tbody tr.top td.rk{box-shadow:inset 4px 0 0 var(--signal)}
 tr.d td{text-align:left;background:var(--soft);padding:12px 16px;font-size:15px}
@@ -203,7 +203,7 @@ dialog .err{color:var(--danger);font-weight:650}
 <script id="logic">
 /* Reine Turnierlogik, ohne DOM (wird in test.js geprüft) */
 const LET = 'ABCDEF';
-const FULL = () => ({cfg:{n:24,teams:3,rounds:3,legs:1,min:7,pause:2,field:7,refs:2,fixed:false,manual:false}, status:{}, colors:[0,1,2,3,4,5], rounds:[], clock:null, tie:null, ended:null, mode:'num', names:[], group:null, assign:{}, tnames:[]});
+const FULL = () => ({cfg:{n:24,teams:3,rounds:3,legs:1,min:7,pause:2,field:7,refs:2,fixed:false,manual:false,score:'tore'}, status:{}, colors:[0,1,2,3,4,5], rounds:[], clock:null, tie:null, ended:null, mode:'num', names:[], group:null, assign:{}, tnames:[]});
 const shuffle = a => { a = a.slice(); for (let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]];} return a; };
 const active = S => Array.from({length:S.cfg.n},(_,i)=>i+1).filter(x => S.status[x]!=='x');
 const legsOf = c => c.fixed?1:c.legs;
@@ -285,23 +285,26 @@ const roundDone = r => r.matches.every(m=>m.done);
 const roundTouched = r => r.matches.some(m=>m.done||m.ga||m.gb);
 const finished = S => !!S.ended || (S.rounds.length>=S.cfg.rounds && S.rounds.every(roundDone));
 
-/* Wertung: Sieg 2, Unentschieden 1. Rang: Punkte, Tordifferenz, erzielte Tore, Stechen */
+/* Wertung „tore“: Sieg 2, Unentschieden 1; Rang: Punkte, Tordifferenz, erzielte Tore, Stechen.
+   Wertung „punkte“ (z. B. Völkerball): erzielte Punkte werden addiert; Rang: Punkte, Siege, Stechen */
+const onlyPts = S => S.cfg.score==='punkte';
+const credit = (S, f, g) => onlyPts(S)?f:f>g?2:f===g?1:0;
 function standings(S){
-  const P={}, get=x=>P[x]||(P[x]={no:x,p:0,gf:0,ga:0,games:0,refs:0,per:S.rounds.map(()=>null),log:[]});
+  const P={}, get=x=>P[x]||(P[x]={no:x,p:0,gf:0,ga:0,games:0,w:0,refs:0,per:S.rounds.map(()=>null),log:[]});
   active(S).forEach(get);
   S.rounds.forEach((r,ri)=>{
     if(S.ended==='full' && !roundDone(r)) return;
     r.teams.forEach((t,ti)=>t.forEach(x=>{ const q=get(x); q.per[ri]=0; q.log.push({r:ri,t:ti,res:[]}); }));
     r.matches.forEach(m=>{ if(!m.done) return; (m.refs||[]).forEach(x=>{ if(P[x]) P[x].refs++; });
       [[m.a,m.ga,m.gb,m.b],[m.b,m.gb,m.ga,m.a]].forEach(([t,f,g,o])=>r.teams[t].forEach(x=>{
-        const q=P[x], pt=f>g?2:f===g?1:0; q.p+=pt; q.gf+=f; q.ga+=g; q.games++; q.per[ri]+=pt; q.log[q.log.length-1].res.push([o,f,g]);
+        const q=P[x], pt=credit(S,f,g); q.p+=pt; if(f>g) q.w++; q.gf+=f; q.ga+=g; q.games++; q.per[ri]+=pt; q.log[q.log.length-1].res.push([o,f,g]);
       }));
     });
   });
-  return ranked(Object.values(P),S.tie);
+  return ranked(Object.values(P),S.tie,onlyPts(S));
 }
-function ranked(L, T){
-  const cmp=(a,b)=>b.p-a.p||(b.gf-b.ga)-(a.gf-a.ga)||b.gf-a.gf||(b.no===T)-(a.no===T);
+function ranked(L, T, pts){
+  const cmp=(a,b)=>b.p-a.p||(pts?b.w-a.w:(b.gf-b.ga)-(a.gf-a.ga)||b.gf-a.gf)||(b.no===T)-(a.no===T);
   L.sort((a,b)=>cmp(a,b)||a.no-b.no);
   L.forEach((q,i)=>q.rank=i&&!cmp(L[i-1],q)?L[i-1].rank:i+1);
   return L;
@@ -312,9 +315,9 @@ function teamStandings(S){
   S.rounds.forEach((r,ri)=>{ if(S.ended==='full'&&!roundDone(r)) return;
     P.forEach(q=>q.log.push({r:ri,res:[]}));
     r.matches.forEach(m=>{ if(!m.done) return; [[m.a,m.ga,m.gb,m.b],[m.b,m.gb,m.ga,m.a]].forEach(([t,f,g,o])=>{ const q=P[t];
-      q.p+=f>g?2:f===g?1:0; q[f>g?'w':f===g?'d':'l']++; q.gf+=f; q.ga+=g; q.games++; q.log[q.log.length-1].res.push([o,f,g]); }); });
+      q.p+=credit(S,f,g); q[f>g?'w':f===g?'d':'l']++; q.gf+=f; q.ga+=g; q.games++; q.log[q.log.length-1].res.push([o,f,g]); }); });
   });
-  return ranked(P,S.tie);
+  return ranked(P,S.tie,onlyPts(S));
 }
 </script>
 <script>
@@ -365,7 +368,8 @@ function setupHTML(){
     ${named()?`<div><span>Teilnehmer</span><span class="cnt"><b>${empty?'–':c.n}</b>${!run&&!empty?'<button class="btn" data-a="editgroup">Namen bearbeiten</button>':''}</span></div>`:step('n','Teilnehmer','',run?usedMax():6,48)}
     ${run&&c.fixed?'':step('teams','Teams','',2,6)}
     <div class="stack"><span>Teamnamen<small>freiwillig, bleiben für das nächste Turnier gespeichert</small></span><div class="tns">${Array.from({length:c.teams},(_,i)=>`<label><span class="bib" ${tc(i)}>${LET[i]}</span><input data-tn="${i}" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Team ${LET[i]}" aria-label="Name für Team ${LET[i]}" value="${esc(S.tnames[i]||'')}"></label>`).join('')}</div></div>
-    ${step('field','Spieler im Feld','mit Torwart',2,11)}
+    <div class="stack"><span>Wertung<small>${onlyPts(S)?'z. B. Völkerball: Alle erzielten Punkte werden addiert, Gegentreffer zählen nicht.':'z. B. Handball: Sieg 2 Punkte, Unentschieden 1. Danach zählt die Tordifferenz.'}</small></span><span class="seg wide"><button data-a="score" data-v="tore" aria-pressed="${!onlyPts(S)}">Mit Gegentoren</button><button data-a="score" data-v="punkte" aria-pressed="${onlyPts(S)}">Nur Punkte</button></span></div>
+    ${step('field','Spieler im Feld',onlyPts(S)?'':'mit Torwart',2,15)}
     ${step('rounds','Runden',c.fixed?'je Runde jeder gegen jeden':'danach wird neu gemischt',Math.max(1,S.rounds.length),8)}
     ${c.fixed?'':`<div><span>Begegnungen je Runde</span><span class="seg"><button data-a="legs" data-v="1" aria-pressed="${c.legs===1}">einfach</button><button data-a="legs" data-v="2" aria-pressed="${c.legs===2}">doppelt</button></span></div>`}
     <div class="stack"><span>Schiris je Spiel<small>kommen aus dem Team, das Pause hat</small></span><span class="seg wide">${[-1,1,2,3,4].map(v=>`<button data-a="refsn" data-v="${v}" aria-pressed="${c.refs===v}">${v<0?'Ohne':v}</button>`).join('')}</span></div>
@@ -378,7 +382,7 @@ function setupHTML(){
   ${self?`<p class="hint">Erst das Team wählen, dann alle antippen, die dazugehören. Wer übrig bleibt, wird zugelost.</p>
   <div class="row gr">${Array.from({length:c.teams},(_,i)=>`<button class="btn br" ${tc(i)} data-a="brush" data-v="${i}" aria-pressed="${brush===i}">${tn(i)}</button>`).join('')}<button class="btn br bx" data-a="brush" data-v="x" aria-pressed="${brush==='x'}">fehlt</button></div>`
   :c.fixed&&run?'<p class="hint">Antippen wechselt zwischen dabei und fehlt.</p>'
-  :`<p class="hint">Antippen wechselt: dabei, gesetzt, fehlt. Gesetzte (z. B. Vereinsspieler oder Torhüter) werden gleichmäßig auf die Teams verteilt.</p>
+  :`<p class="hint">Antippen wechselt: dabei, gesetzt, fehlt. Gesetzte (z. B. Vereinsspieler) werden gleichmäßig auf die Teams verteilt.</p>
   <div class="key"><span><i></i>dabei</span><span><i class="ks"></i>gesetzt</span><span><i class="kx"></i>fehlt</span></div>`}
   <div class="nums ${named()?'nam':''}">${Array.from({length:c.n},(_,i)=>{const x=i+1,t=S.assign[x],as=self&&t<c.teams&&S.status[x]!=='x',s=S.status[x]==='x'?'x':(self||c.fixed&&run)?'':S.status[x]||'';return `<button class="n ${s} ${as?'as':''}" ${as?tc(t):''} data-a="${self?'put':'status'}" data-x="${x}" aria-label="${who(x)}, ${as?tn(t):s==='s'?'gesetzt':s==='x'?'fehlt':'dabei'}">${nm(x)}</button>`}).join('')}</div>`}
   ${run?`<div class="row">${finished(S)?'':'<button class="btn" data-a="endask">Turnier jetzt beenden</button>'}<button class="btn danger" data-a="resetask">Neues Turnier</button></div>`
@@ -409,30 +413,31 @@ function gamesHTML(){
   <div class="after">${after}</div>`;
 }
 
+const tally=q=>onlyPts(S)?`${q.p} ${q.p===1?'Punkt':'Punkte'}, ${q.w} ${q.w===1?'Sieg':'Siege'}`:`${q.p} Punkte, ${q.gf}:${q.ga} Tore`;
 const board=()=>S.cfg.fixed?teamStandings(S):standings(S);
 function tableHTML(){
   if(!running()) return '';
-  const F=!!S.cfg.fixed, L=board(), fin=finished(S), any=L.some(q=>q.games), wide=F||named(), lab=F?tn:nm, say=F?tn:who, R=S.rounds.length; let win='';
+  const F=!!S.cfg.fixed, V=onlyPts(S), L=board(), fin=finished(S), any=L.some(q=>q.games), wide=F||named(), lab=F?tn:nm, say=F?tn:who, R=S.rounds.length; let win='';
   if(fin&&any){
-    const W=L.filter(q=>q.rank===1), q=W[0], sum=`${q.p} Punkte, ${q.gf}:${q.ga} Tore`;
+    const W=L.filter(q=>q.rank===1), q=W[0], sum=tally(q);
     win=W.length===1
      ?`<div class="win"><h2>Turniersieg</h2><div class="no ${wide?'nam':''}">${lab(q.no)}</div><p>${sum}${S.tie===q.no?', nach Stechen':''}</p><div class="pl">${[2,3].map(k=>{const x=L.filter(z=>z.rank===k);return x.length?`<span>Platz ${k}: <b>${x.map(z=>lab(z.no)).join(', ')}</b></span>`:''}).join('')}</div></div>`
-     :`<div class="win"><h2>Gleichstand auf Platz 1</h2><p>${sum}. Siebenmeterwerfen entscheidet, danach antippen, wer gewonnen hat.</p>${W.map(z=>`<button class="no sm ${wide?'nam':''}" data-a="tie" data-x="${z.no}" aria-label="${say(z.no)} gewinnt das Stechen">${lab(z.no)}</button>`).join('')}</div>`;
+     :`<div class="win"><h2>Gleichstand auf Platz 1</h2><p>${sum}. ${V?'Ein Stechen':'Siebenmeterwerfen'} entscheidet, danach antippen, wer gewonnen hat.</p>${W.map(z=>`<button class="no sm ${wide?'nam':''}" data-a="tie" data-x="${z.no}" aria-label="${say(z.no)} gewinnt das Stechen">${lab(z.no)}</button>`).join('')}</div>`;
   }
   const detail=q=>q.log.map(l=>`<div><b>Runde ${l.r+1}${F?'':`, ${tn(l.t)}`}:</b> ${l.res.length?l.res.map(([o,f,g])=>`${f}:${g} gegen ${F||S.tnames[o]?tn(o):LET[o]}`).join(', '):'noch kein Spiel'}</div>`).join('')
     +(F?`<div><b>Im Team:</b> ${S.rounds[R-1].teams[q.no].map(nm).join(', ')}</div>`:q.refs?`<div><b>Schiri:</b> ${q.refs===1?'1 Spiel':q.refs+' Spiele'}</div>`:'')||'Noch in keinem Team.';
   return `${win}<div class="head"><h2>${F?'Teamwertung':'Einzelwertung'}</h2><button class="btn" data-a="share" ${any?'':'disabled'}>Teilen</button></div>
-  <p class="hint">Sieg 2 Punkte, Unentschieden 1. Bei Gleichstand zählen Tordifferenz, dann erzielte Tore.${S.ended==='full'?' Gewertet sind nur vollständige Runden.':''}</p>
-  <table class="${wide?'nam':''}"><thead><tr><th>Platz</th><th class="hn">${F?'Team':named()?'Name':'Nr.'}</th>${F?'<th class="nw"><abbr title="Siege, Unentschieden, Niederlagen">S-U-N</abbr></th>':S.rounds.map((_,i)=>`<th class="rd">R${i+1}</th>`).join('')}<th>Tore</th><th>Diff.</th><th>Punkte</th></tr></thead><tbody>
-  ${L.map(q=>{ const d=q.gf-q.ga; return `<tr class="e ${any&&q.rank<=3?'top':''}" data-a="detail" data-x="${q.no}"><td class="rk">${any?q.rank+'.':'–'}</td><td class="no"><button class="numbtn" aria-expanded="${open===q.no}" aria-label="${say(q.no)}, Spiele anzeigen">${lab(q.no)}</button></td>${F?`<td class="nw">${q.w}-${q.d}-${q.l}</td>`:q.per.map(p=>`<td class="rd">${p===null?'–':p}</td>`).join('')}<td>${q.gf}:${q.ga}</td><td>${d>0?'+':d<0?'−':''}${Math.abs(d)}</td><td class="p">${q.p}</td></tr>`
-    +(open===q.no?`<tr class="d"><td colspan="${F?6:5+R}">${detail(q)}</td></tr>`:'')}).join('')}
+  <p class="hint">${V?'Alle erzielten Punkte werden addiert. Bei Gleichstand zählen die Siege.':'Sieg 2 Punkte, Unentschieden 1. Bei Gleichstand zählen Tordifferenz, dann erzielte Tore.'}${S.ended==='full'?' Gewertet sind nur vollständige Runden.':''}</p>
+  <table class="${wide?'nam':''} ${V&&R<5?'few':''}"><thead><tr><th>Platz</th><th class="hn">${F?'Team':named()?'Name':'Nr.'}</th>${F?'<th class="nw"><abbr title="Siege, Unentschieden, Niederlagen">S-U-N</abbr></th>':S.rounds.map((_,i)=>`<th class="rd">R${i+1}</th>`).join('')}${V?(F?'':'<th>Siege</th>'):'<th>Tore</th><th>Diff.</th>'}<th>Punkte</th></tr></thead><tbody>
+  ${L.map(q=>{ const d=q.gf-q.ga; return `<tr class="e ${any&&q.rank<=3?'top':''}" data-a="detail" data-x="${q.no}"><td class="rk">${any?q.rank+'.':'–'}</td><td class="no"><button class="numbtn" aria-expanded="${open===q.no}" aria-label="${say(q.no)}, Spiele anzeigen">${lab(q.no)}</button></td>${F?`<td class="nw">${q.w}-${q.d}-${q.l}</td>`:q.per.map(p=>`<td class="rd">${p===null?'–':p}</td>`).join('')}${V?(F?'':`<td>${q.w}</td>`):`<td>${q.gf}:${q.ga}</td><td>${d>0?'+':d<0?'−':''}${Math.abs(d)}</td>`}<td class="p">${q.p}</td></tr>`
+    +(open===q.no?`<tr class="d"><td colspan="${(F?4:3+R)+(V?(F?0:1):2)}">${detail(q)}</td></tr>`:'')}).join('')}
   </tbody></table>`;
 }
 
 function gameHTML(){
   const r=S.rounds[game.r], m=r.matches[game.m], mine=S.clock&&S.clock.r===game.r&&S.clock.m===game.m;
   const ms=mine?left():S.cfg.min*60000, on=mine&&S.clock.end&&ms>0;
-  const side=(t,g,k)=>`<div class="side"><button class="goal" ${tc(t)} data-a="goal" data-k="${k}" data-d="1" aria-label="Tor für ${tn(t)}, Stand ${g}"><span class="nm">${tn(t)}</span><span class="v">${g}</span><span class="pl ${named()?'nam':''}">${r.teams[t].map(x=>`<span>${nm(x)}</span>`).join('')}</span></button><button class="btn" data-a="goal" data-k="${k}" data-d="-1" ${g?'':'disabled'} aria-label="Tor für ${tn(t)} zurücknehmen">− 1</button></div>`;
+  const unit=onlyPts(S)?'Punkt':'Tor', side=(t,g,k)=>`<div class="side"><button class="goal" ${tc(t)} data-a="goal" data-k="${k}" data-d="1" aria-label="${unit} für ${tn(t)}, Stand ${g}"><span class="nm">${tn(t)}</span><span class="v">${g}</span><span class="pl ${named()?'nam':''}">${r.teams[t].map(x=>`<span>${nm(x)}</span>`).join('')}</span></button><button class="btn" data-a="goal" data-k="${k}" data-d="-1" ${g?'':'disabled'} aria-label="${unit} für ${tn(t)} zurücknehmen">− 1</button></div>`;
   $('#game').innerHTML=`<div class="bar"><button class="btn" data-a="close">Zurück</button><span>R${game.r+1}, Spiel ${game.m+1}</span>${noRef()?'':`<button class="btn" data-a="ref" aria-label="${refLabel(m)} ${refName(m)}, ändern">${refLabel(m)}: ${refName(m)}</button>`}</div>
   ${m.done?'':`<div id="clock" role="timer">${mmss(ms)}</div><div class="cbtns">${ms>0?`<button class="btn ${on?'':'primary'}" data-a="clock">${on?'Uhr anhalten':mine?'Weiter':'Anpfiff'}</button>`:''}${mine?'<button class="btn" data-a="clockreset">Uhr zurücksetzen</button>':''}</div>`}
   <div class="half">${side(m.a,m.ga,'ga')}${side(m.b,m.gb,'gb')}</div>
@@ -500,7 +505,7 @@ function groupDlg(g){
   d.showModal();
 }
 async function share(){
-  const F=S.cfg.fixed, t=`Turnier-${F?'Teamwertung':'Einzelwertung'}${finished(S)?'':' (Zwischenstand)'}\n`+board().map(q=>`${q.rank}. ${F?traw(q.no):named()?raw(q.no):'Nr. '+q.no}: ${q.p} Punkte, ${q.gf}:${q.ga} Tore`).join('\n');
+  const F=S.cfg.fixed, t=`Turnier-${F?'Teamwertung':'Einzelwertung'}${finished(S)?'':' (Zwischenstand)'}\n`+board().map(q=>`${q.rank}. ${F?traw(q.no):named()?raw(q.no):'Nr. '+q.no}: ${tally(q)}`).join('\n');
   try{ if(navigator.share) await navigator.share({text:t}); else { await navigator.clipboard.writeText(t); ask('Kopiert','Die Wertung liegt in der Zwischenablage.',[]); } }catch(e){}
 }
 
@@ -513,6 +518,7 @@ const A={
   newgroup:()=>groupDlg(null),
   editgroup:()=>groupDlg(groups.find(g=>g.id===S.group)||{id:null,name:'',names:S.names}),
   legs:d=>{ S.cfg.legs=+d.v; },
+  score:d=>{ S.cfg.score=d.v; S.tie=null; },
   fixed:d=>{ S.cfg.fixed=d.v==='1'; },
   manual:d=>{ S.cfg.manual=d.v==='1'; },
   brush:d=>{ brush=d.v==='x'?'x':+d.v; },
