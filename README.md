@@ -4,7 +4,7 @@ Live: https://sebschroeer18-stack.github.io/turnier-mixer/
 
 Turnier mit wechselnden Teams und Einzelwertung nach Nummern (Handball, auch andere Ballsportarten).
 
-- **Turnierform:** gemischte Teams (jeder zählt für sich) oder feste Teams (Teamwertung; auslosen oder selbst einteilen, Teamnamen möglich).
+- **Turnierform:** gemischte Teams (jeder zählt für sich) oder feste Teams (Teamwertung; auslosen oder selbst einteilen). Teamnamen in beiden Formen, je Gruppe gespeichert.
 - **Mischen:** gleich große Teams; Gesetzte gleich verteilt; möglichst wenige Wiederholungen bei den Mitspielern.
 - **Schiris:** ohne oder 1 bis 4 je Spiel aus dem pausierenden Team, zuerst wer am seltensten gepfiffen hat; im Spiel änderbar. Bei 2 Teams: Lehrkraft.
 - **Wertung:** Jede Nummer erhält Punkte (Sieg 2, Unentschieden 1) und Tore ihres Teams. Rang: Punkte, Tordifferenz, erzielte Tore, Siebenmeterwerfen.

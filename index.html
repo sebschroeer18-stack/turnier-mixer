@@ -67,6 +67,9 @@ main>section>.head:first-child{margin-top:4px}
 .seg button[aria-pressed=true]{background:var(--lane);color:#fff;font-weight:700}
 .seg.wide{margin-bottom:14px;background:var(--surface)} .seg.wide button{flex:1;font-weight:650}
 .set>div.stack{flex-direction:column;align-items:stretch;gap:8px;padding:12px 14px} .stack .seg.wide{margin:0} .stack .seg button{padding:10px 4px}
+.tns{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.tns label{display:flex;align-items:center;gap:8px;min-width:0}
+.tns input{flex:1;min-width:0;min-height:44px;padding:8px 10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px}
 .seg.wide+.hint{margin-top:-4px}
 .btn.br{background:var(--tc);color:var(--ti);border:0} .btn.br[aria-pressed=true]{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ink)}
 .btn.bx{background:var(--surface);color:var(--ink);border:2px dashed var(--line)}
@@ -329,9 +332,10 @@ let groups=[]; try{ groups=JSON.parse(localStorage.getItem(GKEY))||[]; }catch(e)
 const saveGroups=()=>{ try{ localStorage.setItem(GKEY,JSON.stringify(groups)); }catch(e){} };
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const named=()=>S.mode==='name', raw=x=>named()&&S.names[x-1]||String(x), nm=x=>esc(raw(x)), who=x=>named()?nm(x):`Nummer ${x}`;
-const useGroup=g=>{ S.group=g.id; S.names=g.names.slice(); S.cfg.n=Math.max(1,g.names.length); S.status={}; (g.seed||[]).forEach(x=>S.status[x]='s'); S.assign={...g.assign}; if(g.tnames) S.tnames=g.tnames.slice(); };
+const useGroup=g=>{ S.tnames=(g.tnames||(S.group&&S.group!==g.id?[]:S.tnames)).slice(); S.group=g.id; S.names=g.names.slice(); S.cfg.n=Math.max(1,g.names.length); S.status={}; (g.seed||[]).forEach(x=>S.status[x]='s'); S.assign={...g.assign}; };
 const curGroup=()=>named()&&groups.find(g=>g.id===S.group);
-const traw=i=>S.cfg.fixed&&S.tnames[i]||'Team\u00a0'+LET[i], tn=i=>esc(traw(i));
+const traw=i=>S.tnames[i]||'Team\u00a0'+LET[i], tn=i=>esc(traw(i)), tshort=i=>S.cfg.fixed||S.tnames[i]?tn(i):COL[S.colors[i]][0];
+const setTname=(i,v)=>{ while(S.tnames.length<i) S.tnames.push(''); S.tnames[i]=v.trim().slice(0,16); const g=curGroup(); if(g){ g.tnames=S.tnames.slice(); saveGroups(); } save(); };
 const tc=i=>{ const c=COL[S.colors[i]]; return `style="--tc:${c[1]};--ti:${c[2]}"`; };
 const running=()=>S.rounds.length>0;
 const mmss=ms=>{ const s=Math.max(0,Math.ceil(ms/1000)); return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); };
@@ -360,6 +364,7 @@ function setupHTML(){
   <div class="set">
     ${named()?`<div><span>Teilnehmer</span><span class="cnt"><b>${empty?'–':c.n}</b>${!run&&!empty?'<button class="btn" data-a="editgroup">Namen bearbeiten</button>':''}</span></div>`:step('n','Teilnehmer','',run?usedMax():6,48)}
     ${run&&c.fixed?'':step('teams','Teams','',2,6)}
+    <div class="stack"><span>Teamnamen<small>freiwillig, bleiben für das nächste Turnier gespeichert</small></span><div class="tns">${Array.from({length:c.teams},(_,i)=>`<label><span class="bib" ${tc(i)}>${LET[i]}</span><input data-tn="${i}" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Team ${LET[i]}" aria-label="Name für Team ${LET[i]}" value="${esc(S.tnames[i]||'')}"></label>`).join('')}</div></div>
     ${step('field','Spieler im Feld','mit Torwart',2,11)}
     ${step('rounds','Runden',c.fixed?'je Runde jeder gegen jeden':'danach wird neu gemischt',Math.max(1,S.rounds.length),8)}
     ${c.fixed?'':`<div><span>Begegnungen je Runde</span><span class="seg"><button data-a="legs" data-v="1" aria-pressed="${c.legs===1}">einfach</button><button data-a="legs" data-v="2" aria-pressed="${c.legs===2}">doppelt</button></span></div>`}
@@ -393,13 +398,13 @@ function gamesHTML(){
   return `<div class="tabs">${Array.from({length:tot},(_,i)=>`<button data-a="round" data-i="${i}" aria-pressed="${i===cur}" ${i<S.rounds.length?'':'disabled'}>Runde ${i+1}</button>`).join('')}</div>
   <div class="head"><h2>Teams</h2>${canEdit&&!(S.cfg.fixed&&(cur||S.cfg.manual))?'<button class="btn" data-a="remix">Neu mischen</button>':''}</div>
   ${canEdit?`<p class="hint">${pick?`${who(pick)} gewählt. Jetzt antippen, mit wem getauscht wird, oder „Hierher“ beim neuen Team.`:'Zum Tauschen zwei Spieler nacheinander antippen.'}</p>`:''}
-  <div class="teams">${r.teams.map((t,i)=>`<div class="team" ${tc(i)}><h3>${S.cfg.fixed?`<button class="tnb" data-a="tname" data-i="${i}" aria-label="${tn(i)} umbenennen">${tn(i)}</button>`:tn(i)}${canEdit&&pick&&!t.includes(pick)?`<button data-a="moveto" data-i="${i}">Hierher</button>`:''}<button data-a="color" data-i="${i}" aria-label="Farbe von ${tn(i)} wechseln">${COL[S.colors[i]][0]}</button></h3><ul class="${named()?'nam':''}">${t.map(x=>`<li><button class="${isLast&&S.status[x]==='x'?'x':''}" data-a="pick" data-x="${x}" aria-pressed="${pick===x}" ${canEdit?'':'disabled'}>${nm(x)}</button></li>`).join('')}</ul></div>`).join('')}</div>
+  <div class="teams">${r.teams.map((t,i)=>`<div class="team" ${tc(i)}><h3><button class="tnb" data-a="tname" data-i="${i}" aria-label="${tn(i)} umbenennen">${tn(i)}</button>${canEdit&&pick&&!t.includes(pick)?`<button data-a="moveto" data-i="${i}">Hierher</button>`:''}<button data-a="color" data-i="${i}" aria-label="Farbe von ${tn(i)} wechseln">${COL[S.colors[i]][0]}</button></h3><ul class="${named()?'nam':''}">${t.map(x=>`<li><button class="${isLast&&S.status[x]==='x'?'x':''}" data-a="pick" data-x="${x}" aria-pressed="${pick===x}" ${canEdit?'':'disabled'}>${nm(x)}</button></li>`).join('')}</ul></div>`).join('')}</div>
   <h2>Spiele</h2>
   <div class="games">${r.matches.map((m,i)=>{
-    const free=r.teams.map((_,k)=>k).filter(k=>k!==m.a&&k!==m.b).map(k=>S.cfg.fixed?tn(k):'Team '+LET[k]), started=!m.done&&(m.ga||m.gb||(S.clock&&S.clock.r===cur&&S.clock.m===i));
-    return `<button class="g ${i===nx&&!S.ended?'next':''}" data-a="open" data-i="${i}"><span class="t"><span class="bib" ${tc(m.a)}>${LET[m.a]}</span><span>${S.cfg.fixed?tn(m.a):COL[S.colors[m.a]][0]}</span></span>
+    const free=r.teams.map((_,k)=>k).filter(k=>k!==m.a&&k!==m.b).map(k=>tn(k)), started=!m.done&&(m.ga||m.gb||(S.clock&&S.clock.r===cur&&S.clock.m===i));
+    return `<button class="g ${i===nx&&!S.ended?'next':''}" data-a="open" data-i="${i}"><span class="t"><span class="bib" ${tc(m.a)}>${LET[m.a]}</span><span>${tshort(m.a)}</span></span>
     <span class="sc">${m.done||started?`${m.ga} : ${m.gb}`:'– : –'}<small>${m.done?'beendet':started?'läuft':i===nx?'als Nächstes':`Spiel ${i+1}`}</small></span>
-    <span class="t r"><span>${S.cfg.fixed?tn(m.b):COL[S.colors[m.b]][0]}</span><span class="bib" ${tc(m.b)}>${LET[m.b]}</span></span>
+    <span class="t r"><span>${tshort(m.b)}</span><span class="bib" ${tc(m.b)}>${LET[m.b]}</span></span>
     ${noRef()&&(m.done||i!==nx||!free.length)?'':`<span class="free">${noRef()?'':`${refLabel(m)}: <b>${refName(m)}</b>`}${!m.done&&i===nx&&free.length&&(noRef()||!named())?`${noRef()?'':' · '}Pause: ${free.join(', ')}`:''}</span>`}</button>`}).join('')}</div>
   <div class="after">${after}</div>`;
 }
@@ -414,7 +419,7 @@ function tableHTML(){
      ?`<div class="win"><h2>Turniersieg</h2><div class="no ${wide?'nam':''}">${lab(q.no)}</div><p>${sum}${S.tie===q.no?', nach Stechen':''}</p><div class="pl">${[2,3].map(k=>{const x=L.filter(z=>z.rank===k);return x.length?`<span>Platz ${k}: <b>${x.map(z=>lab(z.no)).join(', ')}</b></span>`:''}).join('')}</div></div>`
      :`<div class="win"><h2>Gleichstand auf Platz 1</h2><p>${sum}. Siebenmeterwerfen entscheidet, danach antippen, wer gewonnen hat.</p>${W.map(z=>`<button class="no sm ${wide?'nam':''}" data-a="tie" data-x="${z.no}" aria-label="${say(z.no)} gewinnt das Stechen">${lab(z.no)}</button>`).join('')}</div>`;
   }
-  const detail=q=>q.log.map(l=>`<div><b>Runde ${l.r+1}${F?'':`, ${tn(l.t)}`}:</b> ${l.res.length?l.res.map(([o,f,g])=>`${f}:${g} gegen ${F?tn(o):LET[o]}`).join(', '):'noch kein Spiel'}</div>`).join('')
+  const detail=q=>q.log.map(l=>`<div><b>Runde ${l.r+1}${F?'':`, ${tn(l.t)}`}:</b> ${l.res.length?l.res.map(([o,f,g])=>`${f}:${g} gegen ${F||S.tnames[o]?tn(o):LET[o]}`).join(', '):'noch kein Spiel'}</div>`).join('')
     +(F?`<div><b>Im Team:</b> ${S.rounds[R-1].teams[q.no].map(nm).join(', ')}</div>`:q.refs?`<div><b>Schiri:</b> ${q.refs===1?'1 Spiel':q.refs+' Spiele'}</div>`:'')||'Noch in keinem Team.';
   return `${win}<div class="head"><h2>${F?'Teamwertung':'Einzelwertung'}</h2><button class="btn" data-a="share" ${any?'':'disabled'}>Teilen</button></div>
   <p class="hint">Sieg 2 Punkte, Unentschieden 1. Bei Gleichstand zählen Tordifferenz, dann erzielte Tore.${S.ended==='full'?' Gewertet sind nur vollständige Runden.':''}</p>
@@ -488,7 +493,7 @@ function groupDlg(g){
     const err=!name?'Gib der Gruppe einen Namen.':names.length<6?'Mindestens 6 Namen eintragen.':names.length>48?'Höchstens 48 Namen sind möglich.':dup?`${dup} steht doppelt in der Liste. Ergänze z. B. einen Buchstaben.`:run&&names.length<S.names.length?`Es fehlen Namen. Das laufende Turnier hat ${S.names.length} Teilnehmer.`:'';
     if(err){ const p=$('#ge'); p.textContent=err; p.className='err'; return; }
     if(known) Object.assign(g,{name,names, assign:run?g.assign:Object.fromEntries(Object.entries(g.assign||{}).map(([x,t])=>[names.indexOf(g.names[x-1])+1,t]).filter(([x])=>x)), seed:run?g.seed:(g.seed||[]).map(x=>names.indexOf(g.names[x-1])+1).filter(Boolean)});
-    else { g={id:Date.now().toString(36),name,names,seed:[]}; groups.push(g); }
+    else { g={id:Date.now().toString(36),name,names,seed:[],tnames:S.group?[]:S.tnames.slice()}; groups.push(g); }
     saveGroups();
     if(run){ S.names=names.slice(); S.cfg.n=names.length; S.group=g.id; } else useGroup(g);
     d.close(); save(); render(); };
@@ -516,14 +521,14 @@ const A={
     const g=curGroup(); if(g){ g.assign={...S.assign}; saveGroups(); } },
   tname:d=>{ const i=+d.i, dl=$('#dlg'); dl.innerHTML=`<h3>Team umbenennen</h3><label>Name<input id="tn" maxlength="16" autocomplete="off" placeholder="Team ${LET[i]}"></label><div class="col"><button class="btn primary" data-o="ok">Speichern</button><button class="btn" data-o="no">Abbrechen</button></div>`;
     $('#tn').value=S.tnames[i]||'';
-    dl.onclick=e=>{ const b=e.target.closest('[data-o]'); if(!b) return; if(b.dataset.o==='ok'){ S.tnames[i]=$('#tn').value.trim(); const g=curGroup(); if(g&&S.cfg.manual){ g.tnames=S.tnames.slice(); saveGroups(); } save(); } dl.close(); render(); };
+    dl.onclick=e=>{ const b=e.target.closest('[data-o]'); if(!b) return; if(b.dataset.o==='ok'){ setTname(i,$('#tn').value); } dl.close(); render(); };
     dl.showModal(); },
   moveto:d=>{ const T=S.rounds[cur].teams, a=T.find(t=>t.includes(pick)); if(a.length>1){ a.splice(a.indexOf(pick),1); T[+d.i].push(pick); T[+d.i].sort((p,q)=>p-q); assignRefs(S,S.rounds,S.rounds[cur]); } pick=null; },
   status:d=>{ const s=S.status[d.x]; if(S.cfg.fixed&&running()){ if(s==='x') delete S.status[d.x]; else S.status[d.x]='x'; } else if(!s) S.status[d.x]='s'; else if(s==='s') S.status[d.x]='x'; else delete S.status[d.x];
     const g=named()&&groups.find(z=>z.id===S.group); if(g&&!(S.cfg.fixed&&running())){ g.seed=Object.keys(S.status).filter(x=>S.status[x]==='s').map(Number); saveGroups(); }
     const l=S.rounds[S.rounds.length-1]; if(l) assignRefs(S,S.rounds,l); },
   refsn:d=>{ S.cfg.refs=+d.v; const l=S.rounds[S.rounds.length-1]; if(l){ l.nref=refCount(S); assignRefs(S,S.rounds,l); } },
-  start:()=>{ if(!(S.cfg.fixed&&S.cfg.manual)) S.tnames=[]; S.tie=null; S.rounds=[newRound(S,[])]; cur=0; view='games'; scrollTo(0,0); },
+  start:()=>{ S.tie=null; S.rounds=[newRound(S,[])]; cur=0; view='games'; scrollTo(0,0); },
   next:()=>{ S.rounds.push(newRound(S,S.rounds)); cur=S.rounds.length-1; scrollTo(0,0); },
   extra:()=>{ S.cfg.rounds=S.rounds.length+1; S.tie=null; A.next(); },
   remix:()=>{ S.rounds[cur]=newRound(S,S.rounds.slice(0,cur)); S.clock=null; pick=null; },
@@ -557,11 +562,13 @@ const A={
     if(!full&&!part) return ask('Noch kein Ergebnis','Es ist noch kein Spiel gewertet.',[]);
     ask('Turnier beenden?',part?'Die laufende Runde ist nicht vollständig. Einige haben deshalb mehr Spiele als andere.':'Danach steht der Sieger fest. Du kannst das Turnier später fortsetzen.',
       [...(full?[['Nur volle Runden werten','primary',go('full')]]:[]),...(part?[['Alle Spiele werten','',go('all')]]:[])]); },
-  resetask:()=>ask('Neues Turnier?','Alle Ergebnisse dieses Turniers werden gelöscht. Einstellungen, Nummern und Farben bleiben.',[['Ergebnisse löschen','danger',()=>{ S.rounds=[]; S.clock=null; S.tie=null; S.ended=null; cur=0; open=null; keepAwake(false); scrollTo(0,0); }]]),
+  resetask:()=>ask('Neues Turnier?','Alle Ergebnisse dieses Turniers werden gelöscht. Einstellungen, Teilnehmer, Teamnamen und Farben bleiben.',[['Ergebnisse löschen','danger',()=>{ S.rounds=[]; S.clock=null; S.tie=null; S.ended=null; cur=0; open=null; keepAwake(false); scrollTo(0,0); }]]),
 };
 document.addEventListener('click',e=>{ const b=e.target.closest('[data-a]'); if(!b||b.disabled) return;
   const key=b.dataset; A[key.a](key); if(['share','endask','resetask','ref','newgroup','editgroup','tname'].includes(key.a)) return; save(); render();
   if(key.a==='step'||key.a==='goal'||key.a==='status'||key.a==='put'){ const q=document.querySelector(`[data-a="${key.a}"]`+['k','d','x'].filter(k=>key[k]).map(k=>`[data-${k}="${key[k]}"]`).join('')); if(q) q.focus({preventScroll:true}); } });
+// ohne Neuzeichnen speichern, sonst verliert das Feld beim Tippen den Fokus
+document.addEventListener('input',e=>{ const i=e.target.dataset.tn; if(i===undefined) return; setTname(+i,e.target.value); const b=document.querySelector(`[data-a="brush"][data-v="${i}"]`); if(b) b.textContent=traw(+i); });
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 render();
 </script>
