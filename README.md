@@ -1,5 +1,7 @@
 # Turnier-Mixer
 
+Live: https://sebschroeer18-stack.github.io/turnier-mixer/
+
 Turnier mit wechselnden Teams und Einzelwertung nach Nummern (Handball, auch andere Ballsportarten).
 
 - **Turnierform:** gemischte Teams (jeder zählt für sich) oder feste Teams (Teamwertung; auslosen oder selbst einteilen, Teamnamen möglich).
@@ -9,4 +11,4 @@ Turnier mit wechselnden Teams und Einzelwertung nach Nummern (Handball, auch and
 - **Teilnehmer:** wahlweise Nummern oder Namen. Namenslisten werden als Gruppen gespeichert, inklusive Gesetzter.
 - **Daten:** Turnier und Namen liegen ausschließlich auf dem jeweiligen Gerät (localStorage), nie in den App-Dateien. Keine Namenslisten hier ablegen.
 - **Aufbau:** `index.html` (alles in einer Datei), `sw.js` (offline), `manifest.json`, `test.js` (`node test.js`).
-- **Updates:** Cache-Version in `sw.js` erhöhen.
+- **Updates:** Cache-Version in `sw.js` erhöhen, committen, pushen.
