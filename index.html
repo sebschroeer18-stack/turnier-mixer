@@ -171,6 +171,17 @@ nav button[aria-current=page]{color:var(--ink);border-top-color:var(--lane);font
 .goal .v{font-size:clamp(84px,30vmin,230px);font-weight:900;line-height:.95}
 .goal .pl{font-size:17px;font-weight:700;line-height:1.5;display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;gap:0 12px;flex:0 1 38%}
 .end{padding:12px 10px}
+.courts{flex:1;min-height:0;overflow-y:auto;display:grid;grid-auto-rows:minmax(112px,1fr);gap:10px}
+.court{display:flex;flex-direction:column;min-height:0}
+.ch{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 12px 4px;font-size:15px}
+#game .ch .btn{padding:5px 10px;font-size:14px;min-height:0;max-width:75%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.court .side{flex-direction:row} .court .side:last-child{flex-direction:row-reverse}
+.sum>span{display:block}
+@media (orientation:portrait){ .two .goal .v{font-size:clamp(60px,21vmin,150px)!important} .two .goal .nm{font-size:19px!important} }
+.court .side>.btn{padding:6px 8px;white-space:nowrap}
+.court .goal{padding:4px 6px;justify-content:center} .court .goal .pl{display:none} .court .goal .nm{font-size:16px} .court .goal .v{font-size:clamp(38px,11vmin,90px)}
+@media (min-width:700px),(orientation:landscape){ .courts{grid-template-columns:1fr 1fr} }
+.games .dg{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;font-size:16px;margin-top:10px} .dg b{color:var(--lane)} .dg span{color:var(--muted);font-weight:500;margin-left:auto}
 @media (max-height:520px){
   #clock{font-size:40px} .cbtns{padding:4px 12px 6px} #game .bar{padding:4px 12px}
   .goal{flex-direction:row;padding:4px 10px} .goal .v{font-size:72px} .goal .pl{display:none} .end{padding:6px 10px} .big{padding:10px}
@@ -203,25 +214,59 @@ dialog .err{color:var(--danger);font-weight:650}
 
 <script id="logic">
 /* Reine Turnierlogik, ohne DOM (wird in test.js geprüft) */
-const LET = 'ABCDEF';
-const FULL = () => ({cfg:{n:24,teams:3,rounds:3,legs:1,min:7,pause:2,field:7,refs:2,fixed:false,manual:false,score:'tore',win:2,draw:1,bonus:0,up:false}, status:{}, colors:[0,1,2,3,4,5], rounds:[], clock:null, tie:null, ended:null, mode:'num', names:[], group:null, assign:{}, tnames:[]});
+const LET = 'ABCDEFGH';
+const FULL = () => ({cfg:{n:24,teams:3,courts:1,rounds:3,legs:1,min:7,pause:2,field:7,refs:2,fixed:false,manual:false,score:'tore',win:2,draw:1,bonus:0,up:false}, status:{}, colors:[0,1,2,3,4,5,6,7], rounds:[], clock:null, tie:null, ended:null, mode:'num', names:[], group:null, assign:{}, tnames:[]});
 const shuffle = a => { a = a.slice(); for (let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]];} return a; };
 const active = S => Array.from({length:S.cfg.n},(_,i)=>i+1).filter(x => S.status[x]!=='x');
 const legsOf = c => c.fixed?1:c.legs;
 const matchesPerRound = c => c.teams*(c.teams-1)/2*legsOf(c);
 
-/* Reihenfolge: als Nächstes immer die Paarung, deren Teams am längsten pausiert haben */
-function schedule(t, legs){
-  const out=[], last=Array(t).fill(-9);
-  for (let l=0;l<legs;l++){
-    const open=[]; for(let a=0;a<t;a++) for(let b=a+1;b<t;b++) open.push(l%2?[b,a]:[a,b]);
-    while(open.length){
-      let bi=0, bs=-1e9;
-      open.forEach(([a,b],i)=>{ const ra=out.length-last[a], rb=out.length-last[b], s=Math.min(ra,rb)*100+ra+rb; if(s>bs){bs=s;bi=i;} });
-      const [a,b]=open.splice(bi,1)[0]; last[a]=last[b]=out.length; out.push({a,b,ga:0,gb:0,done:false});
+/* Felder: so viele Spiele laufen höchstens gleichzeitig (jedes Team spielt nur einmal je Durchgang) */
+const parallel = c => Math.max(1,Math.min(c.courts||1,Math.floor(c.teams/2)));
+const slotsPerRound = c => Math.ceil(matchesPerRound(c)/parallel(c));
+/* Reihenfolge: als Nächstes immer die Paarung, deren Teams am längsten pausiert haben. Ergebnis: Liste von Durchgängen.
+   Bei mehreren Feldern mehrere Anläufe: erst möglichst wenige Durchgänge, dann gleichmäßige Pausen */
+function plan(open, t, F){
+  const cap=Math.max(1,Math.min(F,Math.floor(t/2))), goal=Math.ceil(open.length/cap); let best=null, bc=Infinity;
+  for(let tr=0;tr<(cap>1?300:1);tr++){
+    const rest=open.slice(), last=Array(t).fill(-9), deg=Array(t).fill(0), slots=[]; let cost=0;
+    rest.forEach(m=>{deg[m.a]++;deg[m.b]++;});
+    while(rest.length){
+      const now=slots.length, slot=[], busy=new Set();
+      while(slot.length<cap){
+        let bi=-1, bs=-1e9;
+        rest.forEach((m,i)=>{ if(busy.has(m.a)||busy.has(m.b)) return; const ra=now-last[m.a], rb=now-last[m.b];
+          const v=Math.min(ra,rb)*100+ra+rb-(m.leg||0)*1e5+(cap>1?(deg[m.a]+deg[m.b])*60+Math.random()*150:0); if(v>bs){bs=v;bi=i;} });
+        if(bi<0) break;
+        const m=rest.splice(bi,1)[0]; slot.push(m); [m.a,m.b].forEach(x=>{ busy.add(x); deg[x]--; if(last[x]>=0) cost+=(now-last[x])**2; last[x]=now; });
+      }
+      slots.push(slot);
     }
+    const c=(slots.length-goal)*1e6+cost; if(c<bc){bc=c;best=slots;}
   }
-  return out;
+  return best;
+}
+/* Alle Teams gleichzeitig beschäftigt: Rutschsystem, jeder gegen jeden ohne Leerlauf */
+function circle(t, legs){
+  const n=t+t%2, slots=[];
+  for(let l=0;l<legs;l++) for(let k=0;k<n-1;k++){ const at=i=>i===0?0:1+(i-1+k)%(n-1), slot=[];
+    for(let i=0;i<n/2;i++){ const x=at(i), y=at(n-1-i); if(x<t&&y<t) slot.push({a:l%2?Math.max(x,y):Math.min(x,y), b:l%2?Math.min(x,y):Math.max(x,y)}); } slots.push(slot); }
+  return slots;
+}
+/* z = Durchgang, f = Feld */
+function schedule(t, legs, F=1){
+  const open=[]; for(let l=0;l<legs;l++) for(let a=0;a<t;a++) for(let b=a+1;b<t;b++) open.push(l%2?{a:b,b:a,leg:l}:{a,b,leg:l});
+  return (F>1&&t>3&&F>=Math.floor(t/2)?circle(t,legs):plan(open,t,F)).flatMap((sl,z)=>sl.map((m,i)=>({a:m.a,b:m.b,ga:0,gb:0,done:false,z,f:i+1})));
+}
+const mates = (r, m) => r.matches.filter(q=>q.z===m.z);
+/* Zahl der Felder geändert: offene Spiele neu verteilen. Gespielte und laufende Durchgänge (keep) bleiben. */
+function replan(S, rounds, r, keep){
+  const fix=r.matches.filter(m=>mates(r,m).some(q=>q.done||q.ga||q.gb||q===keep)), open=r.matches.filter(m=>!fix.includes(m)); if(!open.length) return r;
+  const zs=[...new Set(fix.map(m=>m.z))]; fix.forEach(m=>m.z=zs.indexOf(m.z));
+  plan(open,r.teams.length,S.cfg.courts).forEach((sl,k)=>sl.forEach((m,i)=>{ m.z=zs.length+k; m.f=i+1; }));
+  r.matches=[...fix,...open.sort((x,y)=>x.z-y.z||x.f-y.f)];
+  open.forEach(m=>{ if(mates(r,m).length>1&&(!m.man||!refPool(S,r,m).length)){ m.refs=[]; m.man=false; } });
+  return assignRefs(S,rounds,r);
 }
 
 /* Mischen: gleich große Teams, Gesetzte gleich verteilt, möglichst wenige alte Mitspieler.
@@ -256,18 +301,22 @@ function mix(S, prev){
 }
 /* Schiris: aus den pausierenden Teams, wer bisher am seltensten gepfiffen hat. Leere Liste = Lehrkraft. */
 const refCount = S => Math.max(0,S.cfg.refs);   // -1 = ohne Schiri
-const refPool = (S, r, m) => r.teams.filter((_,i)=>i!==m.a&&i!==m.b).flat().filter(x=>S.status[x]!=='x');
+const pausing = (r, m) => { const on=mates(r,m).flatMap(q=>[q.a,q.b]); return r.teams.map((_,i)=>i).filter(i=>!on.includes(i)); };
+const refPool = (S, r, m) => pausing(r,m).map(i=>r.teams[i]).flat().filter(x=>S.status[x]!=='x');
 function assignRefs(S, rounds, r){
   const cnt={}, add=(x,d)=>{ cnt[x]=(cnt[x]||0)+d; };
   rounds.forEach(q=>q.matches.forEach(m=>(m.refs||[]).forEach(x=>add(x,1))));
   r.matches.forEach(m=>{
     if(m.done&&m.refs) return;
-    const old=m.refs||[], pool=refPool(S,r,m), ok=x=>pool.length?pool.includes(x):S.status[x]!=='x';
+    const mt=mates(r,m), before=mt.slice(0,mt.indexOf(m)), used=mt.filter(q=>q!==m).flatMap(q=>q.refs||[]);   // niemand pfeift auf zwei Feldern zugleich
+    const gone=mt.filter(q=>q!==m&&(q.done||q.man||before.includes(q))).flatMap(q=>q.refs||[]);
+    const old=m.refs||[], pool=refPool(S,r,m), ok=x=>!gone.includes(x)&&(pool.length?pool.includes(x):m.man&&S.status[x]!=='x');
+    const want=Math.min(r.nref,Math.ceil(pool.filter(x=>!gone.includes(x)).length/(mt.length-before.length)));   // knappe Schiris gleichmäßig auf die Felder
     m.refs=old.filter(ok); old.filter(x=>!ok(x)).forEach(x=>add(x,-1));
     if(m.man&&(m.refs.length||!old.length)) return;          // von Hand gewählt: nicht auffüllen
     m.man=false;
-    m.refs.splice(r.nref).forEach(x=>add(x,-1));
-    const free=shuffle(pool.filter(x=>!m.refs.includes(x))).sort((x,y)=>(cnt[x]||0)-(cnt[y]||0)).slice(0,r.nref-m.refs.length);
+    if(pool.length||!m.refs.length) m.refs.splice(want).forEach(x=>add(x,-1));
+    const free=shuffle(pool.filter(x=>!m.refs.includes(x)&&!used.includes(x))).sort((x,y)=>(cnt[x]||0)-(cnt[y]||0)).slice(0,Math.max(0,want-m.refs.length));
     free.forEach(x=>add(x,1)); m.refs=m.refs.concat(free).sort((x,y)=>x-y);
   });
   return r;
@@ -281,7 +330,7 @@ function fill(S, teams){
 const manualTeams = S => fill(S,Array.from({length:S.cfg.teams},(_,i)=>active(S).filter(x=>S.assign[x]===i)));
 /* Feste Teams: einmal auslosen oder selbst einteilen, danach unverändert übernehmen */
 const drawTeams = (S, prev) => !S.cfg.fixed?mix(S,prev):prev.length?fill(S,prev[prev.length-1].teams.map(t=>t.slice())):S.cfg.manual?manualTeams(S):mix(S,[]);
-const newRound = (S, prev) => { const r={teams:drawTeams(S,prev), matches:schedule(S.cfg.teams,legsOf(S.cfg)), nref:refCount(S)}; return assignRefs(S,[...prev,r],r); };
+const newRound = (S, prev) => { const r={teams:drawTeams(S,prev), matches:schedule(S.cfg.teams,legsOf(S.cfg),S.cfg.courts), nref:refCount(S)}; return assignRefs(S,[...prev,r],r); };
 const roundDone = r => r.matches.every(m=>m.done);
 const roundTouched = r => r.matches.some(m=>m.done||m.ga||m.gb);
 const finished = S => !!S.ended || (S.rounds.length>=S.cfg.rounds && S.rounds.every(roundDone));
@@ -326,10 +375,13 @@ const KEY='turnier-mixer-v1', $=s=>document.querySelector(s);
 const COL=[['Rot','#c62828','#fff'],['Blau','#1f5fbf','#fff'],['Gelb','#f2c200','#1a1400'],['Grün','#1f7a3f','#fff'],['Orange','#f08019','#1a1400'],['Schwarz','#333c47','#fff'],['Weiß','#e9edf2','#0f1b2d'],['Violett','#7440a8','#fff']];
 let S=FULL(), view='setup', cur=0, pick=null, open=null, game=null, wake=null, ac=null, rang=false, brush=0;
 try{ const j=JSON.parse(localStorage.getItem(KEY)); if(j&&j.cfg){ S=Object.assign(FULL(),j); S.cfg=Object.assign(FULL().cfg,j.cfg); } }catch(e){}
+COL.forEach((_,i)=>{ if(!S.colors.includes(i)) S.colors.push(i); });                        // Altstand mit 6 Farben
+S.rounds.forEach(r=>r.matches.forEach((m,i)=>{ if(m.z===undefined){ m.z=i; m.f=1; } }));   // Altstand ohne Felder
 if(!S.cfg.refs){ S.cfg.refs=2; const l=S.rounds[S.rounds.length-1]; if(l&&l.nref){ l.nref=2; assignRefs(S,S.rounds,l); } }   // Altstand mit „Auto“
 if(S.rounds.length){ view='games'; cur=S.rounds.length-1; 
   S.rounds.forEach(r=>{ if(r.nref!==undefined) return; r.nref=refCount(S); r.matches.forEach(m=>{ if(m.ref) m.refs=[m.ref]; delete m.ref; }); assignRefs(S,S.rounds,r); }); }
-const noRef=()=>S.cfg.refs<0, refLabel=m=>m.refs.length>1?'Schiris':'Schiri', refName=m=>m.refs.length?m.refs.map(nm).join(', '):'Lehrkraft';
+const noRef=()=>S.cfg.refs<0, refLabel=m=>m.refs.length>1?'Schiris':'Schiri', refName=(m,solo)=>m.refs.length?m.refs.map(nm).join(', '):solo?'Lehrkraft':'offen';
+const multi=r=>r.matches.some(m=>m.f>1), clockIn=(ri,m)=>!!S.clock&&S.clock.r===ri&&S.rounds[ri].matches[S.clock.m].z===m.z;
 const save=()=>{ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} };
 const GKEY='turnier-mixer-gruppen';
 let groups=[]; try{ groups=JSON.parse(localStorage.getItem(GKEY))||[]; }catch(e){}
@@ -356,12 +408,12 @@ function setupHTML(){
   const c=S.cfg, run=running(), empty=named()&&!S.names.length, a=empty?0:active(S).length, self=c.fixed&&c.manual&&!run;
   const sizes=!c.fixed||empty||!(run||self)?[Math.floor(a/c.teams),Math.ceil(a/c.teams)]:run?S.rounds[S.rounds.length-1].teams.map(t=>t.filter(x=>S.status[x]!=='x').length):manualTeams(S).map(t=>t.length);
   const lo=Math.min(...sizes), hi=Math.max(...sizes), min=self?1:2;
-  const games=matchesPerRound(c)*c.rounds, mins=games*c.min+Math.max(0,games-1)*c.pause, bank=lo-c.field;
+  const games=matchesPerRound(c)*c.rounds, par=parallel(c), slots=slotsPerRound(c)*c.rounds, mins=slots*c.min+Math.max(0,slots-1)*c.pause, spare=c.courts-par, idle=(c.teams-2*par)*lo, canTeams=!(run&&c.fixed)&&a>=c.courts*4, bank=lo-c.field;
   const size=lo===hi?`${lo}`:`${lo} bis ${hi}`;
   const warn=lo<min?(self?'Ein Team ist noch leer.':'Zu wenige Teilnehmer für so viele Teams.'):bank<0?`Für ${c.field} gegen ${c.field} reicht das nicht: ${lo===hi?'Jedes Team hat':'Das kleinste Team hat'} nur ${lo}.`:'';
   const bt=bank<0?'':hi===c.field?', niemand auf der Bank':`, davon ${lo===hi?bank:`${bank} bis ${hi-c.field}`} auf der Bank`;
   return `<h2>${run?'Turnier anpassen':'Neues Turnier'}</h2>
-  ${run?'<p class="hint">'+(c.fixed?'Wer neu dazukommt, spielt ab der nächsten Runde im kleinsten Team mit.':'Änderungen an Teilnehmern, Teams und Begegnungen gelten ab der nächsten Auslosung.')+' Gespielte Ergebnisse bleiben.</p>':''}
+  ${run?'<p class="hint">'+(c.fixed?'Wer neu dazukommt, spielt ab der nächsten Runde im kleinsten Team mit.':'Änderungen an Teilnehmern, Teams und Begegnungen gelten ab der nächsten Auslosung.')+' Die Zahl der Felder gilt sofort für alle offenen Spiele. Gespielte Ergebnisse bleiben.</p>':''}
   ${run?(named()?'<div class="row gr"><button class="btn" data-a="editgroup">Namen bearbeiten</button></div>':''):`<div class="seg wide"><button data-a="mode" data-v="num" aria-pressed="${!named()}">Nummern</button><button data-a="mode" data-v="name" aria-pressed="${named()}">Namen</button></div>
   ${named()?`<div class="row gr">${groups.map(g=>`<button class="btn ${g.id===S.group?'on':''}" data-a="group" data-g="${g.id}" aria-pressed="${g.id===S.group}">${esc(g.name)}</button>`).join('')}<button class="btn" data-a="newgroup">Neue Gruppe</button></div>
   ${empty?`<p class="hint">${groups.length?'Wähle eine Gruppe oder lege eine neue an.':'Lege eine Gruppe mit Namen an. Sie bleibt auf diesem Gerät gespeichert und steht beim nächsten Turnier wieder bereit.'}</p>`:''}`:''}`}
@@ -369,20 +421,21 @@ function setupHTML(){
   <p class="hint">${c.fixed?'Die Teams bleiben zusammen. Gewertet wird das Team.':'Nach jeder Runde neue Teams. Jeder sammelt Punkte für sich.'}</p>`}
   <div class="set">
     ${named()?`<div><span>Teilnehmer</span><span class="cnt"><b>${empty?'–':c.n}</b>${!run&&!empty?'<button class="btn" data-a="editgroup">Namen bearbeiten</button>':''}</span></div>`:step('n','Teilnehmer','',run?usedMax():6,48)}
-    ${run&&c.fixed?'':step('teams','Teams','',2,6)}
+    ${run&&c.fixed?'':step('teams','Teams','',2,8)}
+    <div class="stack"><span>Felder<small>${c.courts>1?'So viele Spiele laufen gleichzeitig, mit gemeinsamer Uhr.':'Auf einem Feld läuft immer nur ein Spiel.'}</small></span><span class="seg wide">${[1,2,3,4].map(v=>`<button data-a="courts" data-v="${v}" aria-pressed="${c.courts===v}">${v}</button>`).join('')}</span></div>
     ${!c.fixed?'':`<div class="stack"><span>Teamnamen<small>freiwillig, bleiben für das nächste Turnier gespeichert</small></span><div class="tns">${Array.from({length:c.teams},(_,i)=>`<label><span class="bib" ${tc(i)}>${LET[i]}</span><input data-tn="${i}" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Team ${LET[i]}" aria-label="Name für Team ${LET[i]}" value="${esc(S.tnames[i]||'')}"></label>`).join('')}</div></div>`}
     <div class="stack"><span>Wertung<small>${onlyPts(S)?'z. B. Völkerball: Alle erzielten Punkte werden addiert, Gegentreffer zählen nicht.':'z. B. Handball: Es gibt Punkte für Siege. Bei Gleichstand zählt die Tordifferenz.'}</small></span><span class="seg wide"><button data-a="score" data-v="tore" aria-pressed="${!onlyPts(S)}">Mit Gegentoren</button><button data-a="score" data-v="punkte" aria-pressed="${onlyPts(S)}">Nur Punkte</button></span></div>
     ${onlyPts(S)?step('bonus','Extrapunkte für Sieg','',0,20):step('win','Punkte für Sieg','',Math.max(1,c.draw),10)+step('draw','Punkte für Unentschieden','',0,c.win)}
     ${step('field','Spieler im Feld',onlyPts(S)?'':'mit Torwart',2,15)}
     ${step('rounds','Runden',c.fixed?'je Runde jeder gegen jeden':'danach wird neu gemischt',Math.max(1,S.rounds.length),8)}
     ${c.fixed?'':`<div><span>Begegnungen je Runde</span><span class="seg"><button data-a="legs" data-v="1" aria-pressed="${c.legs===1}">einfach</button><button data-a="legs" data-v="2" aria-pressed="${c.legs===2}">doppelt</button></span></div>`}
-    <div class="stack"><span>Schiris je Spiel<small>kommen aus dem Team, das Pause hat</small></span><span class="seg wide">${[-1,1,2,3,4].map(v=>`<button data-a="refsn" data-v="${v}" aria-pressed="${c.refs===v}">${v<0?'Ohne':v}</button>`).join('')}</span></div>
+    <div class="stack"><span>Schiris je Spiel<small>${par>1&&c.refs>0&&!idle?'Alle Teams spielen gleichzeitig, niemand hat Pause. Schiris wählst du im Spiel selbst.':par>1&&idle<c.refs*par&&c.refs>0?`Je Durchgang pausieren nur ${idle} Leute. Manche Spiele bekommen weniger Schiris.`:'kommen aus dem Team, das Pause hat'}</small></span><span class="seg wide">${[-1,1,2,3,4].map(v=>`<button data-a="refsn" data-v="${v}" aria-pressed="${c.refs===v}">${v<0?'Ohne':v}</button>`).join('')}</span></div>
     <div class="stack"><span>Uhr<small>${c.up?'läuft hoch, bis du das Spiel beendest':'läuft rückwärts, am Ende ertönt der Countdown'}</small></span><span class="seg wide"><button data-a="up" data-v="0" aria-pressed="${!c.up}">Feste Spielzeit</button><button data-a="up" data-v="1" aria-pressed="${!!c.up}">Stoppuhr</button></span></div>
     ${c.up?'':'<div><span>Schlusston<small>zählt 3, 2, 1 herunter, langer Ton bei 00:00</small></span><button class="btn" data-a="tone">Anhören</button></div>'}
     ${step('min',c.up?'Geschätzte Spielzeit':'Spielzeit',c.up?'Minuten, nur für die Planung':'Minuten je Spiel',2,30)}
     ${step('pause','Wechselzeit','Minuten zwischen den Spielen',0,10)}
   </div>
-  ${empty?'':`<div class="sum"><b>${games} Spiele, rund ${mins} Minuten</b><span>${c.teams} Teams mit je ${size} Spielern${bt}</span>${warn?`<span class="warn">${warn}</span>`:''}${lo>=min&&bank<0&&lo>=2?`<button class="btn fit" data-a="fieldfit" data-v="${lo}">Mit ${lo} gegen ${lo} spielen</button>`:''}</div>
+  ${empty?'':`<div class="sum"><b>${games} Spiele, rund ${mins} Minuten</b><span>${c.teams} Teams mit je ${size} Spielern${bt}</span>${par>1?`<span>${slots} Durchgänge mit bis zu ${par} Spielen gleichzeitig</span>`:''}${spare>0?`<span class="warn">Für ${c.courts} Felder braucht ihr ${c.courts*2} Teams. So ${spare===1?'bleibt ein Feld':`bleiben ${spare} Felder`} leer.</span>${canTeams?`<button class="btn fit" data-a="teamfit" data-v="${c.courts*2}">Mit ${c.courts*2} Teams spielen</button>`:''}`:''}${warn?`<span class="warn">${warn}</span>`:''}${lo>=min&&bank<0&&lo>=2?`<button class="btn fit" data-a="fieldfit" data-v="${lo}">Mit ${lo} gegen ${lo} spielen</button>`:''}</div>
   <h2>${self?'Teams einteilen':'Wer ist dabei?'}</h2>
   ${c.fixed&&!run?`<div class="seg wide"><button data-a="manual" data-v="0" aria-pressed="${!c.manual}">Auslosen</button><button data-a="manual" data-v="1" aria-pressed="${!!c.manual}">Selbst einteilen</button></div>`:''}
   ${self?`<p class="hint">Erst das Team wählen, dann alle antippen, die dazugehören. Wer übrig bleibt, wird zugelost.</p>
@@ -398,7 +451,7 @@ function setupHTML(){
 function gamesHTML(){
   if(!running()) return '';
   const r=S.rounds[cur], touched=roundTouched(r), isLast=cur===S.rounds.length-1, canEdit=isLast&&!touched&&!finished(S);
-  const nx=r.matches.findIndex(m=>!m.done), tot=Math.max(S.cfg.rounds,S.rounds.length);
+  const nx=r.matches.findIndex(m=>!m.done), nz=nx<0?-1:r.matches[nx].z, mul=multi(r), tot=Math.max(S.cfg.rounds,S.rounds.length);
   let after='';
   if(isLast&&roundDone(r)&&!S.ended){
     after=S.rounds.length<S.cfg.rounds
@@ -411,11 +464,12 @@ function gamesHTML(){
   <div class="teams">${r.teams.map((t,i)=>`<div class="team" ${tc(i)}><h3>${S.cfg.fixed?`<button class="tnb" data-a="tname" data-i="${i}" aria-label="${tn(i)} umbenennen">${tn(i)}</button>`:`<span class="tnb">${tn(i)}</span>`}${canEdit&&pick&&!t.includes(pick)?`<button data-a="moveto" data-i="${i}">Hierher</button>`:''}<button data-a="color" data-i="${i}" aria-label="Farbe von ${tn(i)} wechseln">${COL[S.colors[i]][0]}</button></h3><ul class="${named()?'nam':''}">${t.map(x=>`<li><button class="${isLast&&S.status[x]==='x'?'x':''}" data-a="pick" data-x="${x}" aria-pressed="${pick===x}" ${canEdit?'':'disabled'}>${nm(x)}</button></li>`).join('')}</ul></div>`).join('')}</div>
   <h2>Spiele</h2>
   <div class="games">${r.matches.map((m,i)=>{
-    const free=r.teams.map((_,k)=>k).filter(k=>k!==m.a&&k!==m.b).map(k=>tn(k)), started=!m.done&&(m.ga||m.gb||(S.clock&&S.clock.r===cur&&S.clock.m===i));
-    return `<button class="g ${i===nx&&!S.ended?'next':''}" data-a="open" data-i="${i}"><span class="t"><span class="bib" ${tc(m.a)}>${LET[m.a]}</span><span>${tshort(m.a)}</span></span>
-    <span class="sc">${m.done||started?`${m.ga} : ${m.gb}`:'– : –'}<small>${m.done?(m.t?`beendet, ${mmss(m.t)}`:'beendet'):started?'läuft':i===nx?'als Nächstes':`Spiel ${i+1}`}</small></span>
+    const free=pausing(r,m).map(k=>tn(k)), started=!m.done&&(m.ga||m.gb||clockIn(cur,m)), state=m.done?(m.t?`beendet, ${mmss(m.t)}`:'beendet'):started?'läuft':'';
+    const head=mul&&m.f===1?`<h3 class="dg">Durchgang ${m.z+1}${m.z===nz&&!S.ended?' <b>als Nächstes</b>':''}${!m.done&&free.length?`<span>Pause: ${free.join(', ')}</span>`:''}</h3>`:'';
+    return `${head}<button class="g ${m.z===nz&&!m.done&&!S.ended?'next':''}" data-a="open" data-i="${i}"><span class="t"><span class="bib" ${tc(m.a)}>${LET[m.a]}</span><span>${tshort(m.a)}</span></span>
+    <span class="sc">${m.done||started?`${m.ga} : ${m.gb}`:'– : –'}<small>${mul?`Feld ${m.f}${state?', '+state:''}`:state||(i===nx?'als Nächstes':`Spiel ${i+1}`)}</small></span>
     <span class="t r"><span>${tshort(m.b)}</span><span class="bib" ${tc(m.b)}>${LET[m.b]}</span></span>
-    ${noRef()&&(m.done||i!==nx||!free.length)?'':`<span class="free">${noRef()?'':`${refLabel(m)}: <b>${refName(m)}</b>`}${!m.done&&i===nx&&free.length&&(noRef()||!named())?`${noRef()?'':' · '}Pause: ${free.join(', ')}`:''}</span>`}</button>`}).join('')}</div>
+    ${noRef()&&(mul||m.done||i!==nx||!free.length)?'':`<span class="free">${noRef()?'':`${refLabel(m)}: <b>${refName(m,mates(r,m).length<2)}</b>`}${!mul&&!m.done&&i===nx&&free.length&&(noRef()||!named())?`${noRef()?'':' · '}Pause: ${free.join(', ')}`:''}</span>`}</button>`}).join('')}</div>
   <div class="after">${after}</div>`;
 }
 
@@ -441,14 +495,16 @@ function tableHTML(){
 }
 
 function gameHTML(){
-  const r=S.rounds[game.r], m=r.matches[game.m], mine=S.clock&&S.clock.r===game.r&&S.clock.m===game.m;
+  const r=S.rounds[game.r], m=r.matches[game.m], mt=mates(r,m), many=mt.length>1, idx=q=>r.matches.indexOf(q), mine=clockIn(game.r,m), done=mt.every(q=>q.done);
   const up=mine?!!S.clock.up:S.cfg.up, ms=mine?left():up?0:S.cfg.min*60000, on=mine&&runs(S.clock)&&(up||ms>0);
-  const unit=onlyPts(S)?'Punkt':'Tor', side=(t,g,k)=>`<div class="side"><button class="goal" ${tc(t)} data-a="goal" data-k="${k}" data-d="1" aria-label="${unit} für ${tn(t)}, Stand ${g}"><span class="nm">${tn(t)}</span><span class="v">${g}</span><span class="pl ${named()?'nam':''}">${r.teams[t].map(x=>`<span>${nm(x)}</span>`).join('')}</span></button><button class="btn" data-a="goal" data-k="${k}" data-d="-1" ${g?'':'disabled'} aria-label="${unit} für ${tn(t)} zurücknehmen">− 1</button></div>`;
-  $('#game').innerHTML=`<div class="bar"><button class="btn" data-a="close">Zurück</button><span>R${game.r+1}, Spiel ${game.m+1}</span>${noRef()?'':`<button class="btn" data-a="ref" aria-label="${refLabel(m)} ${refName(m)}, ändern">${refLabel(m)}: ${refName(m)}</button>`}</div>
-  ${m.done?'':`<div id="clock" role="timer">${mmss(ms)}</div><div class="cbtns">${up||ms>0?`<button class="btn ${on?'':'primary'}" data-a="clock">${on?'Zeit stoppen':mine?'Weiter':'Anpfiff'}</button>`:''}${mine?'<button class="btn" data-a="clockreset">Zurücksetzen</button>':''}</div>`}
-  <div class="half">${side(m.a,m.ga,'ga')}${side(m.b,m.gb,'gb')}</div>
-  <div class="end"><button class="btn primary big" data-a="finish">${m.done?'Ergebnis speichern':'Spiel beenden und werten'}</button></div>`;
-  $('#game').classList.toggle('over',!m.done&&!!mine&&!up&&ms<=0);
+  const unit=onlyPts(S)?'Punkt':'Tor', side=(t,g,k,mi)=>`<div class="side"><button class="goal" ${tc(t)} data-a="goal" data-m="${mi}" data-k="${k}" data-d="1" aria-label="${unit} für ${tn(t)}, Stand ${g}"><span class="nm">${tn(t)}</span><span class="v">${g}</span><span class="pl ${named()?'nam':''}">${r.teams[t].map(x=>`<span>${nm(x)}</span>`).join('')}</span></button><button class="btn" data-a="goal" data-m="${mi}" data-k="${k}" data-d="-1" ${g?'':'disabled'} aria-label="${unit} für ${tn(t)} zurücknehmen">− 1</button></div>`;
+  const refBtn=q=>noRef()?'':`<button class="btn" data-a="ref" data-m="${idx(q)}" aria-label="${refLabel(q)} ${refName(q,!many)}, ändern">${refLabel(q)}: ${refName(q,!many)}</button>`;
+  const pair=q=>`<div class="half">${side(q.a,q.ga,'ga',idx(q))}${side(q.b,q.gb,'gb',idx(q))}</div>`;
+  $('#game').innerHTML=`<div class="bar"><button class="btn" data-a="close">Zurück</button><span>R${game.r+1}, ${many?`Durchgang ${m.z+1}`:`Spiel ${game.m+1}`}</span>${many?'':refBtn(m)}</div>
+  ${done?'':`<div id="clock" role="timer">${mmss(ms)}</div><div class="cbtns">${up||ms>0?`<button class="btn ${on?'':'primary'}" data-a="clock">${on?'Zeit stoppen':mine?'Weiter':'Anpfiff'}</button>`:''}${mine?'<button class="btn" data-a="clockreset">Zurücksetzen</button>':''}</div>`}
+  ${many?`<div class="courts ${mt.length<3?'two':''}">${mt.map(q=>`<div class="court"><div class="ch"><b>Feld ${q.f}</b>${refBtn(q)}</div>${pair(q)}</div>`).join('')}</div>`:pair(m)}
+  <div class="end"><button class="btn primary big" data-a="finish">${done?(many?'Ergebnisse speichern':'Ergebnis speichern'):many?'Spiele beenden und werten':'Spiel beenden und werten'}</button></div>`;
+  $('#game').classList.toggle('over',!done&&!!mine&&!up&&ms<=0);
 }
 
 function render(){
@@ -500,7 +556,7 @@ function tick(){
     if(ms<=0){ if(!rang&&ms>-5000) countdown(0); rang=true; S.clock={r:c.r,m:c.m,left:0,end:null}; save(); keepAwake(false); if(game) gameHTML(); else render(); return; }
   }
   const show=!game&&c&&(runs(c)||left()>0); l.hidden=!show; if(show) l.textContent=`${runs(c)?'Spiel läuft':'Angehalten'} ${mmss(left())}`;
-  const k=$('#clock'); if(k&&game&&c&&c.r===game.r&&c.m===game.m) k.textContent=mmss(left());
+  const k=$('#clock'); if(k&&game&&c&&clockIn(game.r,S.rounds[game.r].matches[game.m])) k.textContent=mmss(left());
 }
 setInterval(tick,250);
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ if(runs(S.clock)) keepAwake(true); tick(); } });
@@ -542,6 +598,8 @@ const A={
   newgroup:()=>groupDlg(null),
   editgroup:()=>groupDlg(groups.find(g=>g.id===S.group)||{id:null,name:'',names:S.names}),
   legs:d=>{ S.cfg.legs=+d.v; },
+  courts:d=>{ S.cfg.courts=+d.v; const r=S.rounds[S.rounds.length-1]; if(!r) return; const c=S.clock, on=c&&S.rounds[c.r]===r?r.matches[c.m]:null; replan(S,S.rounds,r,on); if(on) c.m=r.matches.indexOf(on); },
+  teamfit:d=>{ S.cfg.teams=+d.v; },
   score:d=>{ S.cfg.score=d.v; S.tie=null; },
   tone:()=>{ const a=audio(); if(a&&a.ready) a.ready.then(()=>countdown(LEAD)); },
   up:d=>{ S.cfg.up=d.v==='1'; },
@@ -566,30 +624,30 @@ const A={
   extra:()=>{ S.cfg.rounds=S.rounds.length+1; S.tie=null; A.next(); },
   remix:()=>{ stopTone(); S.rounds[cur]=newRound(S,S.rounds.slice(0,cur)); S.clock=null; pick=null; },
   round:d=>{ cur=+d.i; pick=null; },
-  color:d=>{ const i=+d.i, used=S.colors.slice(0,Math.max(...S.rounds.map(r=>r.teams.length))); let c=S.colors[i]; do c=(c+1)%COL.length; while(used.includes(c)&&c!==S.colors[i]); const o=S.colors.indexOf(c); if(o>=0) S.colors[o]=S.colors[i]; S.colors[i]=c; },
+  color:d=>{ const i=+d.i, used=S.colors.slice(0,Math.max(...S.rounds.map(r=>r.teams.length))); let c=S.colors[i]; do c=(c+1)%COL.length; while(used.includes(c)&&c!==S.colors[i]); if(c===S.colors[i]) c=(c+1)%COL.length; const o=S.colors.indexOf(c); if(o>=0) S.colors[o]=S.colors[i]; S.colors[i]=c; },
   pick:d=>{ const x=+d.x, T=S.rounds[cur].teams; if(!pick||pick===x){ pick=pick===x?null:x; return; }
     const a=T.find(t=>t.includes(pick)), b=T.find(t=>t.includes(x)); if(a===b){ pick=x; return; }
     a[a.indexOf(pick)]=x; b[b.indexOf(x)]=pick; [a,b].forEach(t=>t.sort((p,q)=>p-q)); pick=null; assignRefs(S,S.rounds,S.rounds[cur]); },
   open:d=>{ game={r:cur,m:+d.i}; pick=null; },
   live:()=>{ if(S.clock) game={r:S.clock.r,m:S.clock.m}; },
   close:()=>{ game=null; },
-  goal:d=>{ const m=S.rounds[game.r].matches[game.m]; m[d.k]=Math.max(0,m[d.k]+ +d.d); },
+  goal:d=>{ const m=S.rounds[game.r].matches[+d.m]; m[d.k]=Math.max(0,m[d.k]+ +d.d); },
   clock:()=>{
     audio();
-    const c=S.clock, mine=c&&c.r===game.r&&c.m===game.m;
+    const c=S.clock, mine=clockIn(game.r,S.rounds[game.r].matches[game.m]);
     if(mine?c.up:S.cfg.up){ const go=!(mine&&runs(c)), acc=mine?(c.start?c.acc+Date.now()-c.start:c.acc):0; S.clock={r:game.r,m:game.m,up:true,acc,start:go?Date.now():null}; keepAwake(go); return; }
     if(mine&&c.end){ S.clock={r:c.r,m:c.m,left:Math.max(0,left()),end:null}; stopTone(); rang=false; keepAwake(false); }
     else { rang=false; S.clock={r:game.r,m:game.m,left:0,end:Date.now()+(mine?c.left:S.cfg.min*60000)}; keepAwake(true); }
   },
   clockreset:()=>{ stopTone(); S.clock=null; keepAwake(false); },
-  finish:()=>{ const c=S.clock; const m=S.rounds[game.r].matches[game.m]; if(c&&c.r===game.r&&c.m===game.m){ if(c.up) m.t=left(); if(c.end) stopTone(); S.clock=null; keepAwake(false); } m.done=true; cur=game.r; game=null; view='games'; },
+  finish:()=>{ const c=S.clock, r=S.rounds[game.r], m=r.matches[game.m], mt=mates(r,m); if(clockIn(game.r,m)){ if(c.up) mt.forEach(q=>{ if(!q.done) q.t=left(); }); if(c.end) stopTone(); S.clock=null; keepAwake(false); } mt.forEach(q=>q.done=true); cur=game.r; game=null; view='games'; },
   detail:d=>{ open=open===+d.x?null:+d.x; },
   tie:d=>{ S.tie=+d.x; scrollTo(0,0); },
   resume:()=>{ S.ended=null; S.tie=null; },
-  ref:()=>{ const r=S.rounds[game.r], m=r.matches[game.m], p=refPool(S,r,m), all=p.length?p:r.teams.flat().sort((a,b)=>a-b), d=$('#dlg');
-    const draw=()=>{ d.innerHTML=`<h3>Schiris wählen</h3><p>${p.length?'Zur Wahl steht, wer gerade Pause hat.':'Kein Team hat Pause. Wähle jemanden von der Bank.'} Ohne Auswahl pfeift die Lehrkraft.</p><div class="nums ${named()?'nam':''}">${all.map(x=>`<button class="n ${m.refs.includes(x)?'s':''}" data-x="${x}" aria-pressed="${m.refs.includes(x)}">${nm(x)}</button>`).join('')}</div><div class="col"><button class="btn primary" data-o="1">Fertig</button></div>`; };
+  ref:e=>{ const r=S.rounds[game.r], m=r.matches[+e.m], ot=mates(r,m).filter(q=>q!==m), p=refPool(S,r,m), all=p.length?p:r.teams.flat().sort((a,b)=>a-b), d=$('#dlg');
+    const draw=()=>{ d.innerHTML=`<h3>Schiris wählen${ot.length?`, Feld ${m.f}`:''}</h3><p>${p.length?'Zur Wahl steht, wer gerade Pause hat.':'Kein Team hat Pause. Wähle jemanden von der Bank.'} ${ot.length?'Wer schon auf einem anderen Feld pfeift, wechselt hierher.':'Ohne Auswahl pfeift die Lehrkraft.'}</p><div class="nums ${named()?'nam':''}">${all.map(x=>`<button class="n ${m.refs.includes(x)?'s':''}" data-x="${x}" aria-pressed="${m.refs.includes(x)}">${nm(x)}</button>`).join('')}</div><div class="col"><button class="btn primary" data-o="1">Fertig</button></div>`; };
     d.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; if(b.dataset.o) return d.close();
-      const x=+b.dataset.x; m.refs=m.refs.includes(x)?m.refs.filter(y=>y!==x):[...m.refs,x].sort((a,b)=>a-b); m.man=true; save(); render(); draw(); d.querySelector(`[data-x="${x}"]`).focus(); };
+      const x=+b.dataset.x; ot.forEach(q=>{ if(q.refs.includes(x)){ q.refs=q.refs.filter(y=>y!==x); q.man=true; } }); m.refs=m.refs.includes(x)?m.refs.filter(y=>y!==x):[...m.refs,x].sort((a,b)=>a-b); m.man=true; save(); render(); draw(); d.querySelector(`[data-x="${x}"]`).focus(); };
     draw(); d.showModal(); },
   share,
   endask:()=>{ const full=S.rounds.some(roundDone), part=S.rounds.some(r=>!roundDone(r)&&r.matches.some(m=>m.done)), go=k=>()=>{ S.ended=k; view='table'; scrollTo(0,0); };
@@ -600,7 +658,7 @@ const A={
 };
 document.addEventListener('click',e=>{ const b=e.target.closest('[data-a]'); if(!b||b.disabled) return;
   const key=b.dataset; if(S.clock&&S.clock.end) audio(); A[key.a](key); if(['share','endask','resetask','ref','newgroup','editgroup','tname'].includes(key.a)) return; save(); render();
-  if(key.a==='step'||key.a==='goal'||key.a==='status'||key.a==='put'){ const q=document.querySelector(`[data-a="${key.a}"]`+['k','d','x'].filter(k=>key[k]).map(k=>`[data-${k}="${key[k]}"]`).join('')); if(q) q.focus({preventScroll:true}); } });
+  if(key.a==='step'||key.a==='goal'||key.a==='status'||key.a==='put'){ const q=document.querySelector(`[data-a="${key.a}"]`+['m','k','d','x'].filter(k=>key[k]).map(k=>`[data-${k}="${key[k]}"]`).join('')); if(q) q.focus({preventScroll:true}); } });
 // ohne Neuzeichnen speichern, sonst verliert das Feld beim Tippen den Fokus
 document.addEventListener('input',e=>{ const i=e.target.dataset.tn; if(i===undefined) return; setTname(+i,e.target.value); const b=document.querySelector(`[data-a="brush"][data-v="${i}"]`); if(b) b.textContent=traw(+i); });
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});

@@ -6,6 +6,7 @@ Turnier mit wechselnden Teams und Einzelwertung nach Nummern (Handball, auch and
 
 - **Turnierform:** gemischte Teams (jeder zählt für sich) oder feste Teams (Teamwertung; auslosen oder selbst einteilen). Teamnamen nur bei festen Teams, je Gruppe gespeichert.
 - **Mischen:** gleich große Teams; Gesetzte gleich verteilt; möglichst wenige Wiederholungen bei den Mitspielern.
+- **Felder:** 1 bis 4. Spiele eines Durchgangs laufen gleichzeitig mit gemeinsamer Uhr; jedes Team höchstens einmal je Durchgang (für 4 Felder 8 Teams). Im laufenden Turnier änderbar.
 - **Schiris:** ohne oder 1 bis 4 je Spiel aus dem pausierenden Team, zuerst wer am seltensten gepfiffen hat; im Spiel änderbar. Bei 2 Teams: Lehrkraft.
 - **Wertung „Mit Gegentoren“:** Sieg 2, Unentschieden 1 (einstellbar). Rang: Punkte, Tordifferenz, erzielte Tore, Siebenmeterwerfen.
 - **Wertung „Nur Punkte“** (z. B. Völkerball): erzielte Punkte werden addiert, Gegentreffer zählen nicht; Extrapunkte je Sieg einstellbar. Rang: Punkte, Siege, Stechen.

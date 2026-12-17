@@ -3,7 +3,7 @@ const fs=require('fs'), assert=require('assert');
 const src=fs.readFileSync(__dirname+'/index.html','utf8');
 const logic=src.match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
 new Function(src.match(/<script>([\s\S]*?)<\/script>/)[1]); // Syntax der Oberfläche
-const L=new Function(logic+';return {FULL,newRound,standings,schedule,finished,active,refCount,assignRefs,teamStandings,manualTeams}')();
+const L=new Function(logic+';return {FULL,newRound,standings,schedule,finished,active,refCount,assignRefs,teamStandings,manualTeams,replan,slotsPerRound,mates,pausing}')();
 const rnd=n=>Math.floor(Math.random()*n);
 function play(cfg,status={}){ const S=L.FULL(); Object.assign(S.cfg,cfg); S.status=status;
   while(S.rounds.length<S.cfg.rounds){ const r=L.newRound(S,S.rounds); r.matches.forEach(m=>{m.ga=rnd(9);m.gb=rnd(9);m.done=true;}); S.rounds.push(r);} return S; }
@@ -53,5 +53,19 @@ for(let k=0;k<20;k++){ const S=play({n:24,win:3,draw:1}), T=L.standings(S), b=pl
 console.log('Wertung nur Punkte, Siegpunkte, Extrapunkte: ok');
 console.log('Ohne Schiri, feste Teams, eigene Einteilung: ok');
 console.log('Spielfolge 3 Teams:',L.schedule(3,2).map(m=>'ABC'[m.a]+'ABC'[m.b]).join(' '),'| 4 Teams:',L.schedule(4,1).map(m=>'ABCD'[m.a]+'ABCD'[m.b]).join(' '));
+// Mehrere Felder: jede Paarung einmal, kein Team doppelt im Durchgang, so wenige Durchgänge wie möglich, kein Schiri auf zwei Feldern
+const check=(S,r)=>{ for(const z of new Set(r.matches.map(m=>m.z))){ const M=r.matches.filter(m=>m.z===z), on=M.flatMap(m=>[m.a,m.b]), refs=M.flatMap(m=>m.refs);
+  assert.equal(new Set(on).size,on.length); assert(M.length<=S.cfg.courts); assert.deepEqual(M.map(m=>m.f),M.map((_,i)=>i+1));
+  assert.equal(new Set(refs).size,refs.length); const pool=L.pausing(r,M[0]).flatMap(i=>r.teams[i]); refs.forEach(x=>assert(pool.includes(x)));
+  assert.equal(refs.length,Math.min(pool.length,r.nref*M.length)); const k=M.map(m=>m.refs.length); assert(Math.max(...k)-Math.min(...k)<=1); } };
+for(let teams=2;teams<=8;teams++) for(const courts of [1,2,3,4]) for(const legs of [1,2]) for(const refs of [-1,2,4]) for(let k=0;k<6;k++){
+  const S=play({n:24+k,teams,courts,legs,refs,rounds:2});
+  S.rounds.forEach(r=>{ assert.equal(new Set(r.matches.map(m=>m.z)).size,L.slotsPerRound(S.cfg),[teams,courts,legs]); check(S,r);
+    const c={}; r.matches.forEach(m=>{const q=[m.a,m.b].sort().join(); c[q]=(c[q]||0)+1;}); assert.equal(Object.keys(c).length,teams*(teams-1)/2); assert(Object.values(c).every(v=>v===legs)); });
+  // Felder mitten in der Runde ändern: Gespieltes bleibt, Rest wird neu verteilt
+  const r=S.rounds[1], keep=r.matches[r.matches.length>>1], N=r.matches.length; r.matches.forEach(m=>{ if(m.z>0){ m.done=false; m.ga=m.gb=0; } }); const d0=r.matches.filter(m=>m.done), kz=L.mates(r,keep).slice();
+  S.cfg.courts=1+(courts+k)%4; const mx=Math.max(courts,S.cfg.courts); L.replan(S,S.rounds,r,keep); assert.equal(r.matches.length,N); assert(d0.every(m=>r.matches.includes(m)&&m.z===0)); assert.deepEqual(L.mates(r,keep),kz);
+  const zs=r.matches.map(m=>m.z); assert.deepEqual(zs,zs.slice().sort((a,b)=>a-b)); assert.equal(new Set(zs).size,Math.max(...zs)+1); const c0=S.cfg.courts; S.cfg.courts=mx; check(S,r); S.cfg.courts=c0; }
+console.log('Mehrere Felder, auch Wechsel im laufenden Turnier: ok');
 console.time('48 Teilnehmer, 8 Runden'); play({n:48,teams:6,rounds:8}); console.timeEnd('48 Teilnehmer, 8 Runden');
 console.log('alles ok');
